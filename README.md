@@ -2,7 +2,7 @@
 
 <img src="samples/play_store_screenshots/00_feature_graphic.png" alt="Net Speed" width="640"/>
 
-# Net Speed
+# Net Speed - Data & Network Meter
 
 **Live internet speed in your status bar, and where your data actually goes.**
 
