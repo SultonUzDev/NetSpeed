@@ -13,6 +13,18 @@ Project overview, stack, screen structure and permissions: see `README.md`.
   understandable info (no jargon, no unused values); each fact on exactly one screen; permissions
   asked only when a feature is tapped, never on screen entry.
 
+## Release notes ("What's new")
+Every version bump needs new notes in all five Play languages, never the previous release's text.
+- `distribution/whatsnew/whatsnew-<locale>` for `en-US`, `hi-IN`, `id`, `ru-RU`, `zh-CN`: one
+  plain-text file each, uploaded to Play by `release.yml` (`whatsNewDirectory`). Max 500 characters
+  per file. File names use Play's locale codes exactly (`id`, not `in-ID`).
+- `samples/whatsnew_<version>.txt`: the same notes in Play Console's paste format
+  (`<en-US>…</en-US><hi-IN>…</hi-IN>…`), for pasting by hand when promoting a release.
+- Write for users, not developers ("Fixed a crash when…"), and reuse the app's own translated terms
+  from `res/values-<lang>/strings.xml` (e.g. `settings_monitor_speed`, `nav_settings`) so the notes
+  match what users see in the app.
+- Write the paste file first, then generate the per-locale files from it so the two never differ.
+
 ## Audits (screen by screen)
 An audit is **read-only**: report, change no code until the user says "fix" (then fix everything
 listed, enhancements included unless told otherwise).

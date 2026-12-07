@@ -1,0 +1,25 @@
+<en-US>
+• Fixed a crash when turning speed monitoring on or off
+• Fixed a crash on some devices when the app was opened and quickly closed
+• Settings now recover safely if they can't be read, instead of closing the app
+</en-US>
+<hi-IN>
+• स्पीड मॉनिटरिंग चालू या बंद करते समय होने वाला क्रैश ठीक किया गया
+• कुछ डिवाइस पर ऐप खोलकर तुरंत बंद करने पर होने वाला क्रैश ठीक किया गया
+• सेटिंग पढ़ी न जा सकें तो ऐप अब बंद नहीं होता, सेटिंग सुरक्षित रूप से ठीक हो जाती हैं
+</hi-IN>
+<id>
+• Memperbaiki aplikasi tertutup sendiri saat memantau kecepatan diaktifkan atau dinonaktifkan
+• Memperbaiki aplikasi tertutup sendiri di beberapa perangkat saat dibuka lalu cepat ditutup
+• Setelan kini dipulihkan dengan aman jika tidak dapat dibaca, tanpa menutup aplikasi
+</id>
+<ru-RU>
+• Исправлен вылет при включении и выключении отслеживания скорости
+• Исправлен вылет на некоторых устройствах, если приложение открыть и сразу закрыть
+• Если настройки не удаётся прочитать, они теперь безопасно восстанавливаются, а приложение не закрывается
+</ru-RU>
+<zh-CN>
+• 修复了开启或关闭网速监控时的崩溃问题
+• 修复了部分设备上打开应用后立即关闭时的崩溃问题
+• 设置无法读取时会安全恢复，不再导致应用关闭
+</zh-CN>
