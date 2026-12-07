@@ -2,10 +2,14 @@ package com.sultonuzdev.netspeed.data.datastore
 
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,13 +19,40 @@ import com.sultonuzdev.netspeed.utils.NotificationStyle
 import com.sultonuzdev.netspeed.utils.SpeedDisplayMode
 import com.sultonuzdev.netspeed.utils.SpeedUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+// A corrupt file is replaced with defaults rather than failing every read forever.
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 class PreferencesManager(private val context: Context) {
 
+    /**
+     * Every read goes through here. An unreadable file (okio FileNotFoundException, storage not
+     * yet available) falls back to defaults instead of crashing whichever collector hit it first.
+     */
+    private val safeData: Flow<Preferences> = context.dataStore.data.catch { e ->
+        if (e !is IOException) throw e
+        Log.w(TAG, "Preferences unreadable, using defaults", e)
+        emit(emptyPreferences())
+    }
+
+    /** Every write goes through here; a failed write is dropped rather than crashing the caller. */
+    private suspend fun safeEdit(transform: suspend (MutablePreferences) -> Unit) {
+        try {
+            context.dataStore.edit(transform)
+        } catch (e: IOException) {
+            Log.w(TAG, "Preferences write failed", e)
+        }
+    }
+
     companion object {
+        private const val TAG = "PreferencesManager"
+
         /** White; the overlay sits on arbitrary content, so a neutral default reads anywhere. */
         const val OVERLAY_DEFAULT_COLOR = 0xFFFFFFFF.toInt()
 
@@ -67,10 +98,10 @@ class PreferencesManager(private val context: Context) {
         val OVERLAY_OPACITY = intPreferencesKey("overlay_opacity")
     }
 
-    val updateFrequency: Flow<Int> = context.dataStore.data
+    val updateFrequency: Flow<Int> = safeData
         .map { preferences -> preferences[UPDATE_FREQUENCY] ?: 1 }
 
-    val notificationStyle: Flow<NotificationStyle> = context.dataStore.data
+    val notificationStyle: Flow<NotificationStyle> = safeData
         .map { preferences ->
                 val result = preferences[NOTIFICATION_STYLE] ?: NotificationStyle.DETAILED.styleName
 
@@ -83,25 +114,25 @@ class PreferencesManager(private val context: Context) {
             notificationStyle
         }
 
-    val monitorWifi: Flow<Boolean> = context.dataStore.data
+    val monitorWifi: Flow<Boolean> = safeData
         .map { preferences -> preferences[MONITOR_WIFI] != false }
 
-    val monitorMobile: Flow<Boolean> = context.dataStore.data
+    val monitorMobile: Flow<Boolean> = safeData
         .map { preferences -> preferences[MONITOR_MOBILE] != false }
 
-    val backgroundMonitoring: Flow<Boolean> = context.dataStore.data
+    val backgroundMonitoring: Flow<Boolean> = safeData
         .map { preferences -> preferences[BACKGROUND_MONITORING] != false }
 
-    val monthlyResetDate: Flow<Int> = context.dataStore.data
+    val monthlyResetDate: Flow<Int> = safeData
         .map { preferences -> preferences[MONTHLY_RESET_DATE] ?: 1 }
 
-    val dataLimitAlert: Flow<Boolean> = context.dataStore.data
+    val dataLimitAlert: Flow<Boolean> = safeData
         .map { preferences -> preferences[DATA_LIMIT_ALERT] == true }
 
-    val dataLimit: Flow<Long> = context.dataStore.data
+    val dataLimit: Flow<Long> = safeData
         .map { preferences -> preferences[DATA_LIMIT] ?: (25L * 1024 * 1024 * 1024) } // 25GB
 
-    val darkTheme: Flow<Boolean> = context.dataStore.data
+    val darkTheme: Flow<Boolean> = safeData
         .map { preferences -> preferences[DARK_THEME] != false }
 
     /**
@@ -110,26 +141,26 @@ class PreferencesManager(private val context: Context) {
      * Persisted rather than held in the composition: an offer that returns on every launch is
      * nagging, and the same switch is always available in Settings.
      */
-    val notificationPromptDismissed: Flow<Boolean> = context.dataStore.data
+    val notificationPromptDismissed: Flow<Boolean> = safeData
         .map { preferences -> preferences[NOTIFICATION_PROMPT_DISMISSED] == true }
 
     /** Warn as soon as the device starts roaming. On by default: the cost is the point. */
-    val roamingAlert: Flow<Boolean> = context.dataStore.data
+    val roamingAlert: Flow<Boolean> = safeData
         .map { preferences -> preferences[ROAMING_ALERT] != false }
 
     /** Whether roaming has already been announced for the current roaming session. */
-    val alertedRoaming: Flow<Boolean> = context.dataStore.data
+    val alertedRoaming: Flow<Boolean> = safeData
         .map { preferences -> preferences[ALERTED_ROAMING] == true }
 
-    val backgroundDataAlert: Flow<Boolean> = context.dataStore.data
+    val backgroundDataAlert: Flow<Boolean> = safeData
         .map { preferences -> preferences[BACKGROUND_DATA_ALERT] == true }
 
     /** Background bytes in a day that warrant telling the user. Defaults to 200 MB. */
-    val backgroundDataThreshold: Flow<Long> = context.dataStore.data
+    val backgroundDataThreshold: Flow<Long> = safeData
         .map { preferences -> preferences[BACKGROUND_DATA_THRESHOLD] ?: (200L * 1024 * 1024) }
 
     /** Per-app cycle allowances, keyed by uid. */
-    val appLimits: Flow<Map<Int, Long>> = context.dataStore.data
+    val appLimits: Flow<Map<Int, Long>> = safeData
         .map { preferences ->
             preferences[APP_LIMITS].orEmpty().mapNotNull { entry ->
                 val parts = entry.split(':')
@@ -139,54 +170,54 @@ class PreferencesManager(private val context: Context) {
             }.toMap()
         }
 
-    val alertedApps: Flow<Set<String>> = context.dataStore.data
+    val alertedApps: Flow<Set<String>> = safeData
         .map { preferences -> preferences[ALERTED_APPS].orEmpty() }
 
-    val alertedBackground: Flow<Set<String>> = context.dataStore.data
+    val alertedBackground: Flow<Set<String>> = safeData
         .map { preferences -> preferences[ALERTED_BACKGROUND].orEmpty() }
 
-    val overlayEnabled: Flow<Boolean> = context.dataStore.data
+    val overlayEnabled: Flow<Boolean> = safeData
         .map { preferences -> preferences[OVERLAY_ENABLED] == true }
 
     /** Last dragged position, in raw window pixels. */
-    val overlayX: Flow<Int> = context.dataStore.data
+    val overlayX: Flow<Int> = safeData
         .map { preferences -> preferences[OVERLAY_X] ?: 0 }
 
-    val overlayY: Flow<Int> = context.dataStore.data
+    val overlayY: Flow<Int> = safeData
         .map { preferences -> preferences[OVERLAY_Y] ?: 200 }
 
     /** Text size in sp. */
-    val overlayTextSize: Flow<Int> = context.dataStore.data
+    val overlayTextSize: Flow<Int> = safeData
         .map { preferences -> preferences[OVERLAY_TEXT_SIZE] ?: 12 }
 
     /** Fully opaque ARGB; the alpha channel is applied separately from [overlayOpacity]. */
-    val overlayColor: Flow<Int> = context.dataStore.data
+    val overlayColor: Flow<Int> = safeData
         .map { preferences -> preferences[OVERLAY_COLOR] ?: OVERLAY_DEFAULT_COLOR }
 
     /** Background opacity as a percentage, 0..100. */
-    val overlayOpacity: Flow<Int> = context.dataStore.data
+    val overlayOpacity: Flow<Int> = safeData
         .map { preferences -> preferences[OVERLAY_OPACITY] ?: 55 }
 
     /** Material You wallpaper colours. On by default where the platform supports them. */
-    val dynamicColor: Flow<Boolean> = context.dataStore.data
+    val dynamicColor: Flow<Boolean> = safeData
         .map { preferences -> preferences[DYNAMIC_COLOR] != false }
 
-    val speedUnits: Flow<String> = context.dataStore.data
+    val speedUnits: Flow<String> = safeData
         .map { preferences -> preferences[SPEED_UNITS] ?: SpeedUnit.AUTO.prefName }
 
     /** Typed view of [speedUnits], for callers that need to actually convert a number. */
-    val speedUnit: Flow<SpeedUnit> = context.dataStore.data
+    val speedUnit: Flow<SpeedUnit> = safeData
         .map { preferences -> SpeedUnit.fromPrefName(preferences[SPEED_UNITS]) }
 
     /** Which speeds the notification shows. */
-    val speedDisplayMode: Flow<SpeedDisplayMode> = context.dataStore.data
+    val speedDisplayMode: Flow<SpeedDisplayMode> = safeData
         .map { preferences -> SpeedDisplayMode.fromPrefName(preferences[SPEED_DISPLAY_MODE]) }
 
-    val isFirstLaunch: Flow<Boolean> = context.dataStore.data
+    val isFirstLaunch: Flow<Boolean> = safeData
         .map { preferences -> preferences[IS_FIRST_LAUNCH] != false }
 
     /** User preference: bring monitoring back automatically after a reboot. Defaults to on. */
-    val startOnBoot: Flow<Boolean> = context.dataStore.data
+    val startOnBoot: Flow<Boolean> = safeData
         .map { preferences -> preferences[START_ON_BOOT] != false }
 
     /**
@@ -194,90 +225,90 @@ class PreferencesManager(private val context: Context) {
      * reboot so we only restart for users who had it on -- not for someone who deliberately
      * stopped it before powering off.
      */
-    val monitoringEnabled: Flow<Boolean> = context.dataStore.data
+    val monitoringEnabled: Flow<Boolean> = safeData
         .map { preferences -> preferences[MONITORING_ENABLED] == true }
 
     /** Percentage of the cap at which to warn, before the cap itself is reached. */
-    val warningThreshold: Flow<Int> = context.dataStore.data
+    val warningThreshold: Flow<Int> = safeData
         .map { preferences -> preferences[WARNING_THRESHOLD] ?: 80 }
 
     /**
      * Which billing cycle the last alert belonged to, and how far we escalated in it. Together
      * these make each alert fire once per cycle instead of on every check.
      */
-    val alertCycleKey: Flow<String> = context.dataStore.data
+    val alertCycleKey: Flow<String> = safeData
         .map { preferences -> preferences[ALERT_CYCLE_KEY] ?: "" }
 
-    val alertLevel: Flow<Int> = context.dataStore.data
+    val alertLevel: Flow<Int> = safeData
         .map { preferences -> preferences[ALERT_LEVEL] ?: 0 }
 
     suspend fun updateUpdateFrequency(frequency: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[UPDATE_FREQUENCY] = frequency
         }
     }
 
     suspend fun updateNotificationStyle(style: NotificationStyle) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[NOTIFICATION_STYLE] = style.styleName
         }
     }
 
     suspend fun updateMonitorWifi(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[MONITOR_WIFI] = enabled
         }
     }
 
     suspend fun updateMonitorMobile(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[MONITOR_MOBILE] = enabled
         }
     }
 
     suspend fun updateBackgroundMonitoring(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[BACKGROUND_MONITORING] = enabled
         }
     }
 
     suspend fun updateMonthlyResetDate(date: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[MONTHLY_RESET_DATE] = date
         }
     }
 
     suspend fun updateDataLimitAlert(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[DATA_LIMIT_ALERT] = enabled
         }
     }
 
     suspend fun updateDataLimit(limit: Long) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[DATA_LIMIT] = limit
         }
     }
 
     suspend fun updateRoamingAlert(enabled: Boolean) {
-        context.dataStore.edit { preferences -> preferences[ROAMING_ALERT] = enabled }
+        safeEdit { preferences -> preferences[ROAMING_ALERT] = enabled }
     }
 
     suspend fun updateAlertedRoaming(alerted: Boolean) {
-        context.dataStore.edit { preferences -> preferences[ALERTED_ROAMING] = alerted }
+        safeEdit { preferences -> preferences[ALERTED_ROAMING] = alerted }
     }
 
     suspend fun updateBackgroundDataAlert(enabled: Boolean) {
-        context.dataStore.edit { preferences -> preferences[BACKGROUND_DATA_ALERT] = enabled }
+        safeEdit { preferences -> preferences[BACKGROUND_DATA_ALERT] = enabled }
     }
 
     suspend fun updateBackgroundDataThreshold(bytes: Long) {
-        context.dataStore.edit { preferences -> preferences[BACKGROUND_DATA_THRESHOLD] = bytes }
+        safeEdit { preferences -> preferences[BACKGROUND_DATA_THRESHOLD] = bytes }
     }
 
     /** Sets or clears one app's allowance; zero removes it. */
     suspend fun updateAppLimit(uid: Int, bytes: Long) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             val current = preferences[APP_LIMITS].orEmpty()
                 .filterNot { it.startsWith("$uid:") }
                 .toMutableSet()
@@ -287,40 +318,40 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun updateAlertedApps(entries: Set<String>) {
-        context.dataStore.edit { preferences -> preferences[ALERTED_APPS] = entries }
+        safeEdit { preferences -> preferences[ALERTED_APPS] = entries }
     }
 
     suspend fun updateAlertedBackground(entries: Set<String>) {
-        context.dataStore.edit { preferences -> preferences[ALERTED_BACKGROUND] = entries }
+        safeEdit { preferences -> preferences[ALERTED_BACKGROUND] = entries }
     }
 
     suspend fun updateOverlayEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[OVERLAY_ENABLED] = enabled
         }
     }
 
     suspend fun updateOverlayPosition(x: Int, y: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[OVERLAY_X] = x
             preferences[OVERLAY_Y] = y
         }
     }
 
     suspend fun updateOverlayTextSize(sizeSp: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[OVERLAY_TEXT_SIZE] = sizeSp
         }
     }
 
     suspend fun updateOverlayColor(color: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[OVERLAY_COLOR] = color
         }
     }
 
     suspend fun updateOverlayOpacity(percent: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[OVERLAY_OPACITY] = percent.coerceIn(0, 100)
         }
     }
@@ -333,7 +364,7 @@ class PreferencesManager(private val context: Context) {
      */
     suspend fun recordCompletedSpeedTest(): Int {
         var total = 0
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             total = (preferences[COMPLETED_SPEED_TESTS] ?: 0) + 1
             preferences[COMPLETED_SPEED_TESTS] = total
         }
@@ -341,61 +372,61 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun updateDynamicColor(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[DYNAMIC_COLOR] = enabled
         }
     }
 
     suspend fun dismissNotificationPrompt() {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[NOTIFICATION_PROMPT_DISMISSED] = true
         }
     }
 
     suspend fun updateDarkTheme(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[DARK_THEME] = enabled
         }
     }
 
     suspend fun updateSpeedUnits(units: String) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[SPEED_UNITS] = units
         }
     }
 
     suspend fun updateSpeedDisplayMode(mode: SpeedDisplayMode) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[SPEED_DISPLAY_MODE] = mode.prefName
         }
     }
 
     suspend fun updateFirstLaunch(isFirst: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[IS_FIRST_LAUNCH] = isFirst
         }
     }
 
     suspend fun updateStartOnBoot(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[START_ON_BOOT] = enabled
         }
     }
 
     suspend fun updateMonitoringEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[MONITORING_ENABLED] = enabled
         }
     }
 
     suspend fun updateWarningThreshold(percent: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[WARNING_THRESHOLD] = percent
         }
     }
 
     suspend fun updateAlertState(cycleKey: String, level: Int) {
-        context.dataStore.edit { preferences ->
+        safeEdit { preferences ->
             preferences[ALERT_CYCLE_KEY] = cycleKey
             preferences[ALERT_LEVEL] = level
         }
