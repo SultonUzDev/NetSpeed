@@ -1,4 +1,3 @@
-• Now in 16 languages, with a language picker in Settings
-• Redesigned speed dial
-• New setting to keep monitoring running on aggressive battery managers
-• Numbers and dates now follow your region's format
+• Fixed a crash when turning speed monitoring on or off
+• Fixed a crash on some devices when the app was opened and quickly closed
+• Settings now recover safely if they can't be read, instead of closing the app
