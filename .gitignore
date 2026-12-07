@@ -40,18 +40,7 @@ gradle/gradle-daemon-jvm.properties
 # IDE
 # ---------------------------------------------------------------------------------------------
 *.iml
-.idea/caches/
-.idea/libraries/
-.idea/modules.xml
-.idea/workspace.xml
-.idea/navEditor.xml
-.idea/assetWizardSettings.xml
-.idea/deploymentTargetSelector.xml
-.idea/deploymentTargetDropDown.xml
-.idea/appInsightsSettings.xml
-.idea/androidTestResultsUserPreferences.xml
-.idea/misc.xml
-
+.idea/
 # ---------------------------------------------------------------------------------------------
 # OS
 # ---------------------------------------------------------------------------------------------

@@ -37,7 +37,7 @@ jobs:
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
 
-      - name: Build debug ap
+      - name: Build debug apk
         run: ./gradlew assembleDebug
 
       - name: Upload reports on failure
