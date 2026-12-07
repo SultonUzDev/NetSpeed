@@ -2,12 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
   pull_request:
     branches: [ main ]
 
+# Keyed on the branch name, not github.ref: a push to dev (refs/heads/dev) and its open PR
+# (refs/pull/N/merge) land in one group, so the PR run cancels the push run instead of both running.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -27,18 +29,19 @@ jobs:
 
       - name: Set Up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # By default only the default branch saves the cache; dev is where work happens, so it
+          # saves too. PRs only read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Lint
-        run: ./gradlew lintDebug
-
-      - name: Unit tests
-        run: ./gradlew testDebugUnitTest
-
-      - name: Build debug apk
-        run: ./gradlew assembleDebug
+      # One invocation, so the project is configured once. minifyReleaseWithR8 runs the release
+      # shrinker (full mode) so R8 problems show up here, not after tagging; it needs no signing
+      # secrets.
+      - name: Lint, test, build, shrink
+        run: ./gradlew lintDebug testDebugUnitTest assembleDebug :app:minifyReleaseWithR8
 
       - name: Upload reports on failure
         if: failure()
@@ -46,4 +49,3 @@ jobs:
         with:
           name: reports
           path: '**/build/reports/'
-

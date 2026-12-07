@@ -4,6 +4,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      track:
+        description: Play track
+        type: choice
+        options: [ internal, alpha, beta, production ]
+        default: internal
 
 jobs:
   release:
@@ -22,6 +28,9 @@ jobs:
 
       - name: Set Up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # CI on main/dev writes the cache; a tag run only reads it.
+          cache-read-only: true
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -47,13 +56,14 @@ jobs:
             echo "VERSION_NAME=dev-$GITHUB_RUN_NUMBER" >> $GITHUB_ENV
           fi
 
-      - name: Build signed release AAB
+      # Tests and release lint gate the upload: nothing reaches Play that CI would have failed.
+      - name: Test, lint and build signed release AAB
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew bundleRelease
+        run: ./gradlew testDebugUnitTest lintRelease bundleRelease
 
       - name: Save AAB and mapping
         uses: actions/upload-artifact@v4
@@ -69,7 +79,15 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.sultonuzdev.netspeed
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
-          track: internal
+          # Tag pushes have no inputs, so they go to internal.
+          track: ${{ inputs.track || 'internal' }}
           status: completed
           mappingFile: app/build/outputs/mapping/release/mapping.txt
           whatsNewDirectory: distribution/whatsnew
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: '**/build/reports/'
