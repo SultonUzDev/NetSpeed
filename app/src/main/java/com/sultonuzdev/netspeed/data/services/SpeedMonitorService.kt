@@ -256,6 +256,18 @@ class SpeedMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Callers use startForegroundService for every command, stop included, and Android kills
+        // the app (ForegroundServiceDidNotStartInTimeException) unless each one is answered with
+        // startForeground -- even when the service was only created to be stopped.
+        try {
+            startForeground(NOTIFICATION_ID, createSpeedNotification())
+        } catch (e: Exception) {
+            // e.g. ForegroundServiceStartNotAllowedException on a sticky restart from background.
+            e.printStackTrace()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_START_MONITORING -> {
                 restartAttempts = 0 // Reset restart attempts on new start
@@ -267,7 +279,10 @@ class SpeedMonitorService : Service() {
                 // An explicit stop is a decision to remember: it is what stops us restarting
                 // after the next reboot.
                 setMonitoringEnabled(false)
-                stopMonitoring()
+                // stopSelf(startId), not stopSelf(): a start queued behind this stop (quick
+                // off/on, activity recreated) must still be delivered, or it crashes as above.
+                stopMonitoring(startId)
+                return START_NOT_STICKY
             }
 
             // START_STICKY revives the service with a null intent. Previously nothing matched, so
@@ -549,12 +564,12 @@ class SpeedMonitorService : Service() {
         }
     }
 
-    private fun stopMonitoring() {
+    private fun stopMonitoring(startId: Int? = null) {
         isMonitoring = false
         overlayManager.hide()
         flushUsageDelta()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (startId != null) stopSelf(startId) else stopSelf()
         releaseWakeLock()
     }
 

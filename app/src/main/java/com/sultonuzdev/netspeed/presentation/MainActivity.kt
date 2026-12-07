@@ -112,7 +112,9 @@ class MainActivity : ComponentActivity() {
             action = ACTION_START_MONITORING
         }
 
-        startForegroundService(intent)
+        // Runs after a DataStore read; if the user left the app meanwhile, Android 12+ throws
+        // ForegroundServiceStartNotAllowedException. Monitoring resumes on the next launch.
+        runCatching { startForegroundService(intent) }
     }
 }
 
